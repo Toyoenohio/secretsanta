@@ -1,0 +1,277 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { sql } from '../../lib/db';
+import type { WishlistItem } from '../../lib/db';
+
+const token = String(Astro.params.token || '');
+
+const enlaceValido = /^[a-f0-9]{24}$/.test(token);
+
+const dueno = enlaceValido
+  ? ((await sql`
+      SELECT u.id, u.name, u.nickname
+      FROM wishlist_shares s
+      JOIN users u ON u.id = s.user_id
+      WHERE s.token = ${token} AND s.revoked_at IS NULL
+      LIMIT 1
+    `) as { id: string; name: string; nickname: string | null }[])
+  : [];
+
+const existe = dueno.length > 0;
+
+const items = existe
+  ? ((await sql`
+      SELECT id, user_id, title, notes, url, priority, estimated_price, created_at,
+             reserved_by_name, reserved_external, reserved_by_user_id, reserved_at
+      FROM wishlist_items
+      WHERE user_id = ${dueno[0].id}
+      ORDER BY
+        CASE priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END ASC,
+        created_at DESC
+    `) as WishlistItem[])
+  : [];
+
+const nombreDueno = existe ? dueno[0].nickname || dueno[0].name : '';
+const primerNombre = nombreDueno.split(' ')[0];
+
+const priorityBadge: Record<string, { label: string; badgeClass: string }> = {
+  high: { label: 'Prioridad alta', badgeClass: 'status-pill status-pill-accent' },
+  medium: { label: 'Prioridad media', badgeClass: 'status-pill status-pill-warning' },
+  low: { label: 'Idea opcional', badgeClass: 'status-pill status-pill-success' },
+};
+
+const disponibles = items.filter((i) => !i.reserved_at).length;
+---
+
+<Layout title={`Lista de regalos de ${nombreDueno || 'un amigo'}`} user={null} isLanding>
+  <div class="page-frame pt-8 pb-16 space-y-8">
+    {!existe ? (
+      <section class="surface-panel py-16 text-center space-y-3">
+        <h1 class="type-h2">Este enlace no está disponible</h1>
+        <p class="type-body mx-auto" style="color: var(--muted); max-width: 46ch;">
+          Puede que la persona haya desactivado el enlace o que esté mal escrito.
+          Pídele que te comparta uno nuevo.
+        </p>
+        <a href="/" class="btn-secondary inline-flex">Ir al inicio</a>
+      </section>
+    ) : (
+      <>
+        <section class="surface-panel space-y-3">
+          <span class="status-pill status-pill-accent">Lista compartida</span>
+          <h1 class="type-h2">Lista de regalos de {nombreDueno}</h1>
+          <p class="type-body" style="color: var(--muted); max-width: 62ch;">
+            {primerNombre} compartió esta lista para que le aciertes al regalo. Si vas a comprar algo,
+            márcalo con tu nombre: así el amigo secreto sabe qué está resuelto y busca otra cosa.
+            Tu nombre solo lo verá el amigo secreto, no quien más abra este enlace.
+          </p>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <span class="status-pill tabular">{items.length} deseos</span>
+            <span class="status-pill status-pill-success tabular">{disponibles} disponibles</span>
+          </div>
+        </section>
+
+        <section class="space-y-4">
+          {items.length === 0 ? (
+            <div class="surface-panel py-12 text-center space-y-2">
+              <h2 class="type-lead">Todavía no hay deseos en esta lista</h2>
+              <p class="type-body mx-auto" style="color: var(--muted);">
+                Vuelve más tarde o pregúntale directamente a {primerNombre}.
+              </p>
+            </div>
+          ) : (
+            items.map((item) => {
+              const badge = priorityBadge[item.priority] || priorityBadge.medium;
+              const reservado = Boolean(item.reserved_at);
+              return (
+                <div class="surface-card space-y-3" data-item-card={item.id}>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class={badge.badgeClass}>{badge.label}</span>
+                    {item.estimated_price && (
+                      <span class="status-pill tabular">{item.estimated_price}</span>
+                    )}
+                    {reservado ? (
+                      <span class="status-pill status-pill-warning" data-estado="reservado">
+                        Ya reservado
+                      </span>
+                    ) : (
+                      <span class="status-pill status-pill-success" data-estado="libre">
+                        Disponible
+                      </span>
+                    )}
+                  </div>
+
+                  <h2 class="type-lead">{item.title}</h2>
+
+                  {item.notes && (
+                    <p class="type-small whitespace-pre-line" style="color: var(--muted);">
+                      {item.notes}
+                    </p>
+                  )}
+
+                  {item.url && (
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-2 type-small font-medium underline"
+                      style="color: var(--accent);"
+                    >
+                      <span class="truncate max-w-[260px] sm:max-w-[420px]">{item.url}</span>
+                      <span>Abrir enlace</span>
+                    </a>
+                  )}
+
+                  {!reservado && (
+                    <form class="reserve-form flex flex-col sm:flex-row gap-2 sm:items-end pt-1" data-item={item.id}>
+                      <div class="flex-1">
+                        <label class="block type-small mb-1.5" for={`nombre-${item.id}`}>
+                          ¿Quién lo compra?
+                        </label>
+                        <input
+                          id={`nombre-${item.id}`}
+                          name="name"
+                          type="text"
+                          maxlength="60"
+                          placeholder="Tu nombre"
+                          required
+                        />
+                      </div>
+                      <button type="submit" class="btn-primary sm:w-auto shrink-0">
+                        Lo compro yo
+                      </button>
+                    </form>
+                  )}
+
+                  {reservado && (
+                    <p class="type-small" style="color: var(--muted);" data-nota-reservado>
+                      Alguien ya se encargó de este regalo.
+                      <button
+                        type="button"
+                        class="underline ml-1 release-btn hidden"
+                        data-item={item.id}
+                        style="color: var(--accent);"
+                      >
+                        Liberar (fui yo)
+                      </button>
+                    </p>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </section>
+      </>
+    )}
+  </div>
+
+  <script is:inline define:vars={{ token }}>
+    const aviso = (texto, tipo = 'ok') => {
+      const caja = document.createElement('div');
+      caja.className = 'surface-card type-small';
+      caja.style.position = 'fixed';
+      caja.style.left = '50%';
+      caja.style.bottom = '24px';
+      caja.style.transform = 'translateX(-50%)';
+      caja.style.zIndex = '60';
+      caja.style.maxWidth = '90vw';
+      caja.textContent = texto;
+      if (tipo === 'error') {
+        caja.style.background = 'var(--danger-bg)';
+        caja.style.color = 'var(--danger-ink)';
+      }
+      document.body.appendChild(caja);
+      setTimeout(() => caja.remove(), 3200);
+    };
+
+    const CLAVE = 'amigosecreto_reservas';
+
+    const guardadas = () => {
+      try {
+        return JSON.parse(localStorage.getItem(CLAVE) || '{}');
+      } catch {
+        return {};
+      }
+    };
+
+    const guardar = (itemId, releaseToken) => {
+      const datos = guardadas();
+      datos[itemId] = releaseToken;
+      localStorage.setItem(CLAVE, JSON.stringify(datos));
+    };
+
+    const olvidar = (itemId) => {
+      const datos = guardadas();
+      delete datos[itemId];
+      localStorage.setItem(CLAVE, JSON.stringify(datos));
+    };
+
+    // Si esta persona ya reservó algo desde este navegador, se le ofrece liberarlo
+    const mias = guardadas();
+    document.querySelectorAll('.release-btn').forEach((btn) => {
+      if (mias[btn.dataset.item]) btn.classList.remove('hidden');
+    });
+
+    document.querySelectorAll('.reserve-form').forEach((form) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const boton = form.querySelector('button[type=submit]');
+        const nombre = form.querySelector('input[name=name]').value.trim();
+        const itemId = form.dataset.item;
+        if (!nombre) return;
+
+        boton.disabled = true;
+        boton.textContent = 'Guardando...';
+
+        try {
+          const res = await fetch(`/api/lista/${token}/reservar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ itemId, name: nombre }),
+          });
+          const datos = await res.json();
+
+          if (!res.ok) {
+            aviso(datos.error || 'No se pudo registrar.', 'error');
+            boton.disabled = false;
+            boton.textContent = 'Lo compro yo';
+            return;
+          }
+
+          guardar(itemId, datos.releaseToken);
+          aviso(`Listo, ${nombre}. Ya quedó marcado como comprado.`);
+          setTimeout(() => window.location.reload(), 900);
+        } catch {
+          aviso('Error de conexión.', 'error');
+          boton.disabled = false;
+          boton.textContent = 'Lo compro yo';
+        }
+      });
+    });
+
+    document.querySelectorAll('.release-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const itemId = btn.dataset.item;
+        const releaseToken = guardadas()[itemId];
+        if (!releaseToken) return;
+
+        btn.disabled = true;
+        try {
+          const res = await fetch(`/api/lista/${token}/liberar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ itemId, releaseToken }),
+          });
+          if (res.ok) {
+            olvidar(itemId);
+            window.location.reload();
+          } else {
+            aviso('No se pudo liberar.', 'error');
+            btn.disabled = false;
+          }
+        } catch {
+          btn.disabled = false;
+        }
+      });
+    });
+  </script>
+</Layout>

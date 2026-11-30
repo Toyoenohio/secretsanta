@@ -71,6 +71,8 @@ export interface WishlistItem {
   reserved_at: string | null;
   created_at: string;
   reserved_room_name?: string | null;
+  reserved_by_name?: string | null;
+  reserved_external?: boolean;
 }
 
 export interface Room {

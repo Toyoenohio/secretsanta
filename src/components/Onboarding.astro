@@ -391,7 +391,8 @@ const cta = loggedIn
     }
 
     function abrir(forzar) {
-      var sinGuia = /^\/(login|register|forgot|reset)/.test(location.pathname);
+      // La guía es para quien tiene cuenta: en la lista compartida sobra.
+      var sinGuia = /^\/(login|register|forgot|reset|lista)/.test(location.pathname);
       var visto = false;
       try {
         visto = localStorage.getItem(KEY) === '1';

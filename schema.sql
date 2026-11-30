@@ -103,3 +103,17 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 CREATE INDEX IF NOT EXISTS password_resets_user_idx ON password_resets(user_id);
 CREATE INDEX IF NOT EXISTS password_resets_expira_idx ON password_resets(expires_at);
+
+-- Listas compartidas: enlace público por persona (solo lectura + reserva externa)
+CREATE TABLE IF NOT EXISTS wishlist_shares (
+  user_id    uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  token      text UNIQUE NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  revoked_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS wishlist_shares_token_idx ON wishlist_shares(token);
+
+-- Reserva hecha por alguien de fuera del sorteo (por el enlace compartido)
+ALTER TABLE wishlist_items ADD COLUMN IF NOT EXISTS reserved_by_name text;
+ALTER TABLE wishlist_items ADD COLUMN IF NOT EXISTS reserve_token    text;
+ALTER TABLE wishlist_items ADD COLUMN IF NOT EXISTS reserved_external boolean NOT NULL DEFAULT false;
